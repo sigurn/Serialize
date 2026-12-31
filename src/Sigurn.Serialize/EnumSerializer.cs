@@ -15,13 +15,10 @@ class EnumSerializer : IGeneralSerializer
         if (value is null)
             throw new SerializationException($"Cannot deserialize null as instance of '{type}' enum.");
 
-        // Compared as the underlying values: no array of the enum type has to be made, so this holds where code cannot be made at run time.
-        foreach (var v in Enum.GetValuesAsUnderlyingType(type))
-            if (v.Equals(value)) return Enum.ToObject(type, value);
-
-        var res = Enum.ToObject(type, value);
-
-        throw new SerializationException($"Unknown value '{res}' for enum '{type}'");
+        // Any value of the underlying type is kept, a member the reader does not know included: adding a member to an enum (or a bit to
+        // [Flags]) is an additive change, so an older reader gets the raw number and decides itself what to do with it. Enum.ToObject makes
+        // no code at run time, so this holds under Native AOT.
+        return Enum.ToObject(type, value);
     }
 
     public bool IsTypeSupported(Type type)

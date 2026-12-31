@@ -24,6 +24,14 @@ enum LongEnum : long
     Value2 = long.MaxValue
 }
 
+[Flags]
+enum FlagsEnum : byte
+{
+    None = 0,
+    A = 1,
+    B = 2,
+}
+
 public class EnumSerializerTests
 {
     [Fact]
@@ -94,11 +102,57 @@ public class EnumSerializerTests
         Assert.Equal(LongEnum.Value2, value);
     }
 
+    // Adding a member to an enum is an additive change: a reader that does not know the new member yet
+    // gets the raw number, which an enum can always hold, and decides itself what to do with it.
     [Fact]
-    public async Task DeserializeUnexistingLongEnum()
+    public async Task DeserializeUnknownLongEnum_ReturnsTheRawValue()
     {
         using var stream = new MemoryStream([127, 0, 0, 0, 0, 0, 0, 0]);
-        await Assert.ThrowsAsync<SerializationException>(async () => 
-            await Serializer.FromStreamAsync<LongEnum>(stream, SerializationContext.Default, CancellationToken.None));
+        var value = await Serializer.FromStreamAsync<LongEnum>(stream, SerializationContext.Default, CancellationToken.None);
+        Assert.Equal((LongEnum)0x7F00000000000000, value);
+        Assert.False(Enum.IsDefined(value));
+    }
+
+    [Fact]
+    public async Task UnknownIntEnum_RoundTripsAsTheSameNumber()
+    {
+        var unknown = (IntEnum)4;
+        Assert.Equal(unknown, await RoundTripAsync(unknown));
+    }
+
+    [Fact]
+    public async Task UnknownByteEnum_RoundTripsAsTheSameNumber()
+    {
+        var unknown = (ByteEnum)99;
+        Assert.Equal(unknown, await RoundTripAsync(unknown));
+    }
+
+    [Fact]
+    public async Task UnknownSByteEnum_RoundTripsAsTheSameNumber()
+    {
+        var unknown = (SByteEnum)(-1);
+        Assert.Equal(unknown, await RoundTripAsync(unknown));
+    }
+
+    [Fact]
+    public async Task FlagsEnum_CombinationAndUnknownBits_RoundTrip()
+    {
+        Assert.Equal(FlagsEnum.A | FlagsEnum.B, await RoundTripAsync(FlagsEnum.A | FlagsEnum.B));
+        Assert.Equal(FlagsEnum.A | (FlagsEnum)0x40, await RoundTripAsync(FlagsEnum.A | (FlagsEnum)0x40));
+    }
+
+    [Fact]
+    public async Task UnknownEnumInsideNullable_RoundTrips()
+    {
+        IntEnum? unknown = (IntEnum)7;
+        Assert.Equal(unknown, await RoundTripAsync(unknown));
+    }
+
+    private static async Task<T?> RoundTripAsync<T>(T value)
+    {
+        using var stream = new MemoryStream();
+        await Serializer.ToStreamAsync(stream, value, SerializationContext.Default, CancellationToken.None);
+        stream.Position = 0;
+        return await Serializer.FromStreamAsync<T>(stream, SerializationContext.Default, CancellationToken.None);
     }
 }

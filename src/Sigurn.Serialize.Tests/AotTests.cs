@@ -246,4 +246,10 @@ public sealed class WithoutReflectionTests : IDisposable
         Assert.Equal(Colour.Green, await RoundTripAsync(Colour.Green));
         Assert.Equal((Colour?)null, await RoundTripAsync((Colour?)null));
     }
+
+    [Fact]
+    public async Task AnUnknownEnumValue_RoundTripsAsTheSameNumber()
+    {
+        Assert.Equal((Colour)42, await RoundTripAsync((Colour)42));
+    }
 }
