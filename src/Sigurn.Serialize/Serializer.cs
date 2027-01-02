@@ -439,8 +439,18 @@ public static class Serializer
             ? string.Empty
             : $". Reflection is off (Native AOT, or SigurnSerializeReflection=false): mark the type that holds it with [GenerateSerializer] or register it, e.g. with Serializer.RegisterList<T>(), RegisterDictionary<TKey, TValue>() or RegisterSerializable<T>().";
 
+    // Every level of nesting takes its share of the stack, and running out of it ends the process: nothing can catch that. How deep the
+    // data goes is up to whoever wrote it, so what is nested deeper than the stack holds is refused while there is still room to say so.
+    private static void EnsureRoomForNesting()
+    {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            throw new SerializationException("The data is nested too deeply.");
+    }
+
     internal static async ValueTask WriteResolvedAsync<T>(Stream stream, T? value, Resolved resolved, SerializationContext context, CancellationToken cancellationToken)
     {
+        EnsureRoomForNesting();
+
         if (!context.AllowNullValues && value is null)
             throw new SerializationException("Cannot serialize null when context prohibits null values");
 
@@ -457,6 +467,8 @@ public static class Serializer
 
     internal static async ValueTask<T?> ReadResolvedAsync<T>(Stream stream, Resolved resolved, SerializationContext context, CancellationToken cancellationToken)
     {
+        EnsureRoomForNesting();
+
         if (resolved.MarksPresence && !await StreamBytes.ReadPresenceAsync(stream, cancellationToken).ConfigureAwait(false))
             return default;
 
@@ -483,6 +495,8 @@ public static class Serializer
 
         if (context is null)
             context = SerializationContext.Default;
+
+        EnsureRoomForNesting();
 
         var resolved = Resolve(type, context);
 
@@ -532,6 +546,8 @@ public static class Serializer
 
         if (context is null)
             context = SerializationContext.Default;
+
+        EnsureRoomForNesting();
 
         var resolved = Resolve(type, context);
 

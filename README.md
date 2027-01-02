@@ -87,6 +87,11 @@ Serialization context allows you to define different serialization parameters:
 7. **MaxCollectionLength** — the most elements a collection may hold to be written or read, or `null` for no limit.
 8. **MaxStringBytes** — the most bytes a string may take in the context's encoding to be written or read, or `null` for no limit.
 
+Two limits always apply, so that data from somebody else can be refused but cannot take the process down:
+
+- data (or an object) nested deeper than the stack holds is refused with a `SerializationException`;
+- a collection of elements that take no bytes at all (an empty struct) may hold no more than 256 of them when read.
+
 Default serialization context defines the following values:
 
 ```csharp

@@ -17,6 +17,9 @@ class CollectionsSerializer : IGeneralSerializer
         typeof(Dictionary<,>), typeof(SortedDictionary<,>), typeof(SortedList<,>), typeof(IReadOnlyDictionary<,>),
         typeof(ImmutableSortedDictionary<,>)];
 
+    // How many elements that take no bytes at all a collection read may hold.
+    internal const int MaxItemsWithoutBytes = 256;
+
     // How many elements a collection holds, as it is written or read: held to the context's limit, if it sets one.
     internal static int Counted(int count, SerializationContext context) =>
         context.MaxCollectionLength is { } limit && count > limit
@@ -287,7 +290,7 @@ class CollectionsSerializer : IGeneralSerializer
 
             var resolved = Serializer.Resolve(typeof(TItem), context);
             for (int i = 0; i < len; i++)
-                list.Add((await Serializer.ReadResolvedAsync<TItem>(stream, resolved, context, cancellationToken).ConfigureAwait(false))!);
+                list.Add((await ReadItemAsync(stream, i, resolved, context, cancellationToken).ConfigureAwait(false))!);
             return list;
         }
 
@@ -307,10 +310,27 @@ class CollectionsSerializer : IGeneralSerializer
                 if (i == array.Length)
                     Array.Resize(ref array, (int)Math.Min(len, 2L * array.Length));
 
-                array[i] = (await Serializer.ReadResolvedAsync<TItem>(stream, resolved, context, cancellationToken).ConfigureAwait(false))!;
+                array[i] = (await ReadItemAsync(stream, i, resolved, context, cancellationToken).ConfigureAwait(false))!;
             }
 
             return array;
+        }
+
+        // A count that claims too much runs out of bytes only if an element takes any. An element of a type that writes nothing does
+        // not, and five bytes could claim two billion of them: so beyond the first few, one is checked to take something.
+        private static ValueTask<TItem?> ReadItemAsync(Stream stream, int index, Serializer.Resolved resolved, SerializationContext context, CancellationToken cancellationToken) =>
+            index == MaxItemsWithoutBytes
+                ? ReadItemThatTakesBytesAsync(stream, resolved, context, cancellationToken)
+                : Serializer.ReadResolvedAsync<TItem>(stream, resolved, context, cancellationToken);
+
+        private static async ValueTask<TItem?> ReadItemThatTakesBytesAsync(Stream stream, Serializer.Resolved resolved, SerializationContext context, CancellationToken cancellationToken)
+        {
+            var counted = new CountingStream(stream);
+            var item = await Serializer.ReadResolvedAsync<TItem>(counted, resolved, context, cancellationToken).ConfigureAwait(false);
+
+            return counted.HasRead
+                ? item
+                : throw new SerializationException($"A collection of '{typeof(TItem)}', which takes no bytes, may hold no more than {MaxItemsWithoutBytes} elements.");
         }
     }
 
